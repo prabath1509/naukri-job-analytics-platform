@@ -1458,6 +1458,18 @@ Automation
 * ✅ Snapshot-based production protection
 * ✅ Multi-source analytics
 
+## Case Study Documentation
+
+Explore the detailed documentation of the Naukri Job Analytics Platform:
+
+| Document | Description |
+|---|---|
+| [Project Overview](docs/case-study/01-project-overview.md) | Project objectives, scope and key features |
+| [Technical Architecture](docs/case-study/02-technical-architecture.md) | Data collection, processing and analytics workflow |
+| [Data Quality Audit](docs/case-study/03-data-quality-audit.md) | Dataset validation and data quality findings |
+| [Dataset Documentation](docs/case-study/04-dataset-documentation.md) | Dataset structure and column descriptions |
+| [Dashboard Results and Insights](docs/case-study/05-dashboard-results-and-insights.md) | Key dashboard metrics and analytical findings |
+| [Dashboard Screenshots](docs/case-study/06-dashboard-screenshots.md) | Dashboard screenshots and visualizations |
 ---
 
 # 🌐 Live Project

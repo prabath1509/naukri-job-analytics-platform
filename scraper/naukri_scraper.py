@@ -15,6 +15,7 @@ from selenium.webdriver.chrome.service import Service
 
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
+from selenium.common.exceptions import TimeoutException, WebDriverException
 
 from webdriver_manager.chrome import ChromeDriverManager
 
@@ -148,6 +149,7 @@ def scrape_naukri_jobs(keyword, pages=10):
         for page in range(1, pages + 1):
 
             success = False
+            cards = []
 
             # =============================================
             # RETRY FAILED PAGE
@@ -156,151 +158,129 @@ def scrape_naukri_jobs(keyword, pages=10):
             for attempt in range(MAX_RETRIES):
 
                 try:
-
                     if page == 1:
-                        url = (
-                            f"https://www.naukri.com/"
-                            f"{keyword}-jobs"
-                        )
+                        url = f"https://www.naukri.com/{keyword}-jobs"
                     else:
-                        url = (
-                            f"https://www.naukri.com/"
-                            f"{keyword}-jobs-{page}"
-                        )
+                        url = f"https://www.naukri.com/{keyword}-jobs-{page}"
 
                     logging.info(
-                        f"Opening Page {page}"
+                        f"Opening Page {page} "
+                        f"(attempt {attempt + 1}/{MAX_RETRIES})"
                     )
 
                     driver.get(url)
-
                     time.sleep(3)
 
                     ensure_valid_page(driver)
-
                     scroll_page(driver)
 
                     if os.getenv("CI", "").lower() == "true":
-
+                        logging.info(f"CI PAGE URL: {driver.current_url}")
+                        logging.info(f"CI PAGE TITLE: {driver.title}")
                         logging.info(
-                        f"CI PAGE URL: {driver.current_url}"
-    )
-
+                            f"CI HTML LENGTH: {len(driver.page_source)}"
+                        )
                         logging.info(
-                         f"CI PAGE TITLE: {driver.title}"
-    )
-
+                            "CI srp-jobtuple-wrapper COUNT: "
+                            f"{len(driver.find_elements(By.CSS_SELECTOR, 'div.srp-jobtuple-wrapper'))}"
+                        )
                         logging.info(
-                        f"CI HTML LENGTH: {len(driver.page_source)}"
-    )
-
+                            "CI jobTuple COUNT: "
+                            f"{len(driver.find_elements(By.CSS_SELECTOR, 'div.jobTuple'))}"
+                        )
                         logging.info(
-                        f"CI srp-jobtuple-wrapper COUNT: "
-                        f"{len(driver.find_elements(By.CSS_SELECTOR, 'div.srp-jobtuple-wrapper'))}"
-    )
-
+                            "CI article COUNT: "
+                            f"{len(driver.find_elements(By.CSS_SELECTOR, 'article'))}"
+                        )
                         logging.info(
-                        f"CI jobTuple COUNT: "
-                        f"{len(driver.find_elements(By.CSS_SELECTOR, 'div.jobTuple'))}"
-    )
-
-                        logging.info(
-                        f"CI article COUNT: "
-                        f"{len(driver.find_elements(By.CSS_SELECTOR, 'article'))}"
-    )
-
-                        logging.info(
-                        f"CI TITLE LINK COUNT: "
-                        f"{len(driver.find_elements(By.CSS_SELECTOR, 'a.title'))}"
-    )
-
-                        logging.info(
-                        f"CI BODY PREVIEW: "
-                        f"{driver.find_element(By.TAG_NAME, 'body').text[:1000]!r}"
-    )
-
-                    wait.until(
-
-                        EC.presence_of_element_located(
-
-                            (
-                                By.CSS_SELECTOR,
-                                "div.srp-jobtuple-wrapper > div.cust-job-tuple"
-                            )
-
+                            "CI TITLE LINK COUNT: "
+                            f"{len(driver.find_elements(By.CSS_SELECTOR, 'a.title'))}"
                         )
 
+                    selector = (
+                        "div.srp-jobtuple-wrapper > div.cust-job-tuple"
+                    )
+
+                    wait.until(
+                        EC.presence_of_element_located(
+                            (By.CSS_SELECTOR, selector)
+                        )
                     )
 
                     cards = driver.find_elements(
                         By.CSS_SELECTOR,
-                        "div.srp-jobtuple-wrapper > div.cust-job-tuple"
+                        selector
                     )
 
-                    if len(cards) == 0:
-
+                    if not cards:
                         logging.warning(
-
-                            f"No jobs on page {page}"
-
+                            f"No job cards found on page {page}"
                         )
-
-                        break
+                        if attempt < MAX_RETRIES - 1:
+                            time.sleep(2 * (attempt + 1))
+                        continue
 
                     logging.info(
-                        f"Page {page} : {len(cards)} jobs"
+                        f"Page {page}: {len(cards)} jobs"
                     )
 
-                    # Reset blocked-page counter after a successful page
                     consecutive_blocked_pages = 0
-
                     success = True
                     break
 
                 except RuntimeError as e:
-
                     consecutive_blocked_pages += 1
 
                     logging.warning(
-                        f"Naukri page blocked: {e}"
-    )
-
+                        f"Page {page} blocked or incomplete: {e}"
+                    )
                     logging.warning(
-                        f"Skipping page {page} because Naukri "
-                        f"returned an Access Denied/incomplete response."
-    )
-
-                    logging.warning(
-                        f"Consecutive blocked pages: "
+                        "Consecutive blocked pages: "
                         f"{consecutive_blocked_pages}/"
                         f"{MAX_CONSECUTIVE_BLOCKED_PAGES}"
-    )
+                    )
 
-                    if consecutive_blocked_pages >= MAX_CONSECUTIVE_BLOCKED_PAGES:
-
+                    if (
+                        consecutive_blocked_pages
+                        >= MAX_CONSECUTIVE_BLOCKED_PAGES
+                    ):
                         logging.warning(
-                            "Naukri repeatedly blocked requests. "
+                            "Repeated blocked pages detected. "
                             "Stopping pagination for this keyword."
-        )
-
+                        )
                         break
-                    if not success:
 
-                        logging.warning(
-                            f"Skipping page {page}"
-    )
+                except TimeoutException as e:
+                    logging.warning(
+                        f"Timeout loading page {page}, "
+                        f"attempt {attempt + 1}/{MAX_RETRIES}: {e}"
+                    )
 
-                        if consecutive_blocked_pages >= MAX_CONSECUTIVE_BLOCKED_PAGES:
+                except WebDriverException as e:
+                    logging.warning(
+                        f"Browser error on page {page}, "
+                        f"attempt {attempt + 1}/{MAX_RETRIES}: {e}"
+                    )
 
-                            logging.warning(
-                                f"Stopping Naukri pagination for keyword "
-                                f"'{keyword}' after "
-                                f"{consecutive_blocked_pages} consecutive blocked pages."
-        )
+                if attempt < MAX_RETRIES - 1:
+                    time.sleep(2 * (attempt + 1))
 
-                            break
+            # =============================================
+            # VALIDATE PAGE BEFORE PROCESSING CARDS
+            # =============================================
 
-                        continue
+            if (
+                consecutive_blocked_pages
+                >= MAX_CONSECUTIVE_BLOCKED_PAGES
+            ):
+                break
+
+            if not success:
+                logging.warning(
+                    f"Skipping page {page}: "
+                    "no successful page load after retries."
+                )
+                continue
 
             # =============================================
             # LOOP JOB CARDS
