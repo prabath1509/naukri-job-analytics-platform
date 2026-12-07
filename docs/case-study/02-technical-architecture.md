@@ -2,27 +2,119 @@
 
 
 
-\## 1. Architecture Overview
+\## 1. Overview
 
 
 
-The Naukri Job Analytics Platform follows a multi-stage data processing workflow. Job listings are collected from multiple recruitment sources, processed into structured records, enriched for analytics and presented through an interactive Streamlit dashboard.
+The Naukri Job Analytics Platform is a Python-based job data collection, processing, analytics, and visualization application.
 
 
 
-\## 2. Data Processing Workflow
+It collects job listings from multiple recruitment platforms, standardizes and enriches the collected records, performs data quality checks, generates analytical datasets, and stores the processed job records in CSV and SQLite formats.
 
 
 
-The platform follows these stages:
+The Streamlit application provides two main capabilities:
 
 
 
-\### Stage 1: Data Collection
+\- Job Analytics Dashboard
+
+\- Resume Intelligence, including ATS checking and job matching
 
 
 
-The application collects job listing information from multiple sources:
+\## 2. High-Level Architecture
+
+
+
+```text
+
+&#x20;             JOB DATA SOURCES
+
+&#x20;                    |
+
+&#x20;                    v
+
+&#x20;         DATA COLLECTION \& SCRAPING
+
+&#x20;                    |
+
+&#x20;                    v
+
+&#x20;         DATA CLEANING \& ENRICHMENT
+
+&#x20;                    |
+
+&#x20;                    v
+
+&#x20;         DEDUPLICATION \& RELEVANCE
+
+&#x20;                    |
+
+&#x20;                    v
+
+&#x20;            ANALYTICS GENERATION
+
+&#x20;                    |
+
+&#x20;         +----------+----------+
+
+&#x20;         |          |          |
+
+&#x20;         v          v          v
+
+&#x20;       Skills    Companies  Locations
+
+&#x20;         |          |          |
+
+&#x20;         +----------+----------+
+
+&#x20;                    |
+
+&#x20;                    v
+
+&#x20;         PUBLICATION QUALITY GATE
+
+&#x20;                    |
+
+&#x20;                    v
+
+&#x20;              DATA STORAGE
+
+&#x20;               /        \\
+
+&#x20;              v          v
+
+&#x20;         CSV SNAPSHOTS  SQLITE
+
+&#x20;               \\        /
+
+&#x20;                \\      /
+
+&#x20;                 v    v
+
+&#x20;            STREAMLIT APP
+
+&#x20;                 |
+
+&#x20;         +-------+--------+
+
+&#x20;         |                |
+
+&#x20;         v                v
+
+&#x20;     JOB ANALYTICS   RESUME INTELLIGENCE
+
+```
+
+
+
+\## 3. Data Collection Layer
+
+
+
+The scraper layer contains integrations for five job sources:
 
 
 
@@ -34,25 +126,197 @@ The application collects job listing information from multiple sources:
 
 \- Workday
 
-
-
-The project also contains a SmartRecruiters scraper integration.
-
-
-
-The Naukri scraper uses Selenium to navigate job search results and extract listing information.
+\- SmartRecruiters
 
 
 
-\### Stage 2: Data Extraction
+The collection pipeline uses keyword-based job searches and source-specific scraper modules.
 
 
 
-The extraction process collects available job information, including:
+The configured search keywords include Data Analyst, Business Analyst, Data Scientist, Machine Learning, Power BI, SQL, Python, Tableau, Data Engineer, Analytics, Reporting Analyst, Business Intelligence, ETL, and BI Developer.
 
 
 
-\- Job title
+The source integrations are implemented in the `scraper/` directory.
+
+
+
+The presence of an integration in the codebase does not necessarily mean that it contributes records to every dataset snapshot.
+
+
+
+\## 4. Data Cleaning and Enrichment
+
+
+
+The processing layer standardizes the collected job records before analytics and storage.
+
+
+
+Key operations include:
+
+
+
+\- Removing records with unknown job titles or company names.
+
+\- Parsing experience into minimum and maximum experience values.
+
+\- Parsing salary into minimum and maximum salary values.
+
+\- Normalizing skill names.
+
+\- Detecting work mode.
+
+\- Classifying job categories.
+
+\- Removing duplicate records based on title, company, and location.
+
+\- Filtering records for analytics relevance.
+
+\- Assigning role categories.
+
+
+
+The processing logic is implemented in `main.py`, supported by modules in `scraper/`.
+
+
+
+\## 5. Analytics Layer
+
+
+
+The `analytics/` directory contains dedicated modules that generate analytical datasets from the processed job DataFrame.
+
+
+
+| Module | Analytical output |
+
+|---|---|
+
+| `skill\_frequency.py` | Skill demand |
+
+| `company\_frequency.py` | Company-wise job frequency |
+
+| `location\_frequency.py` | Location and work-mode distribution |
+
+| `experience\_frequency.py` | Experience distribution |
+
+| `role\_frequency.py` | Role-category distribution |
+
+| `salary\_frequency.py` | Salary distribution |
+
+| `source\_quality.py` | Source quality and field quality |
+
+
+
+The generated CSV files are stored in the `data/` directory.
+
+
+
+The main pipeline imports and executes these analytics functions.
+
+
+
+\## 6. Data Quality and Publication Gate
+
+
+
+The platform includes data quality validation and publication controls.
+
+
+
+The publication gate checks configurable minimum requirements:
+
+
+
+\- Minimum job records: 2,000 by default.
+
+\- Minimum contributing sources: 3 by default.
+
+\- Naukri source requirement outside CI execution.
+
+
+
+The pipeline blocks publication when its configured requirements are not satisfied.
+
+
+
+A separate data quality audit script evaluates issues such as:
+
+
+
+\- Missing or placeholder job titles.
+
+\- Missing or placeholder company names.
+
+\- Missing application URLs.
+
+\- Structurally invalid URLs.
+
+\- Potential duplicate records.
+
+\- Duplicate application URLs.
+
+\- Location formatting variations.
+
+\- Potentially outdated postings.
+
+\- Missing or unparseable dates.
+
+\- Future-starting job records.
+
+
+
+The audit reports are intended to support review and validation. Potential duplicate or outdated records should not automatically be treated as confirmed duplicates or expired vacancies.
+
+
+
+\## 7. Data Storage Layer
+
+
+
+The platform stores processed job records in two formats.
+
+
+
+\### CSV
+
+
+
+Timestamped job snapshots are saved in:
+
+
+
+`data/jobs\_YYYYMMDD\_HHMMSS.csv`
+
+
+
+The pipeline retains the latest five CSV snapshots.
+
+
+
+\### SQLite
+
+
+
+The database is stored at:
+
+
+
+`database/jobs.db`
+
+
+
+The job records are stored in the `jobs` table.
+
+
+
+The database includes fields such as:
+
+
+
+\- Title
 
 \- Company
 
@@ -60,200 +324,312 @@ The extraction process collects available job information, including:
 
 \- Experience
 
+\- Experience\_Min
+
+\- Experience\_Max
+
 \- Salary
+
+\- Salary\_Min
+
+\- Salary\_Max
 
 \- Skills
 
-\- Job application URL
+\- Job\_Category
 
-\- Posted date
+\- Keyword
 
 \- Source
 
+\- Posted\_Date
 
+\- Work\_Mode
 
-\### Stage 3: Data Processing and Enrichment
+\- Job\_Link
 
+\- Role\_Category
 
 
-Collected job records are processed using Python.
 
+The verified local database snapshot contains 4,325 records and 17 columns.
 
 
-The processing components include:
 
+\## 8. Job Analytics Dashboard
 
 
-\- Experience parsing
 
-\- Salary parsing
+The main dashboard is implemented in:
 
-\- Work-mode detection
 
-\- Skill normalization
 
-\- Job role classification
+`dashboard/app.py`
 
-\- Analytics relevance classification
 
 
+It reads job records from SQLite and analytical datasets from the `data/` directory.
 
-\### Stage 4: Data Quality Validation
 
 
+Its functionality includes:
 
-The platform includes data quality checks to assess collected job information.
 
 
+\- Total jobs, companies, locations, sources, and remote-job KPIs.
 
-The validation process examines:
+\- Filtering by job title, source, work mode, role category, experience, company, and location.
 
+\- Job demand by source.
 
+\- Role demand analysis.
 
-\- Missing or placeholder values
+\- Top skills.
 
-\- Duplicate job records
+\- Top companies.
 
-\- Application URL availability and format
+\- Location distribution.
 
-\- Field completeness
+\- Work-mode distribution.
 
-\- Source-level quality
+\- Experience distribution.
 
+\- Salary analysis.
 
+\- Field coverage and source quality.
 
-\### Stage 5: Analytics Generation
+\- Filtered job data export.
 
+\- Job application links.
 
 
-Processed job records are used to generate analytical summaries, including:
 
+The dashboard uses Streamlit, Pandas, SQLite, and Plotly.
 
 
-\- Jobs by source
 
-\- Role demand
+\## 9. Resume Intelligence Layer
 
-\- Skill demand
 
-\- Top hiring companies
 
-\- Job locations
+The platform also includes two resume-analysis pages.
 
-\- Work-mode distribution
 
-\- Experience demand
 
-\- Data quality metrics
+\### ATS Resume Checker
 
 
 
-\### Stage 6: Dashboard Presentation
+Implemented in:
 
 
 
-Streamlit provides the interactive user interface.
+`dashboard/pages/1\_ATS\_Resume\_Checker.py`
 
 
 
-Users can:
+Capabilities include:
 
 
 
-\- Explore job market visualizations.
+\- PDF resume upload and text extraction.
 
-\- Search by job title.
+\- ATS score calculation.
 
-\- Filter by source.
+\- Matched and missing skill identification.
 
-\- Filter by work mode.
+\- Resume structure assessment.
 
-\- Filter by role category.
+\- Skill-gap analysis.
 
-\- Download filtered job records.
+\- Resume improvement recommendations.
 
+\- Matching job recommendations.
 
+\- PDF report generation.
 
-\## 3. Architecture Flow
 
 
+\### Resume vs Job Comparison
 
-Job Sources
 
-&#x20;   |
 
-&#x20;   v
+Implemented in:
 
-Data Collection and Web Scraping
 
-&#x20;   |
 
-&#x20;   v
+`dashboard/pages/2\_Resume\_vs\_Job.py`
 
-Data Extraction
 
-&#x20;   |
 
-&#x20;   v
+Capabilities include:
 
-Data Processing and Enrichment
 
-&#x20;   |
 
-&#x20;   v
+\- PDF resume extraction.
 
-Data Quality Validation
+\- Job selection from the SQLite database.
 
-&#x20;   |
+\- Resume and job analysis.
 
-&#x20;   v
+\- Resume readiness assessment.
 
-Analytics Generation
+\- Job fit calculation.
 
-&#x20;   |
+\- Resume rewrite recommendations.
 
-&#x20;   v
+\- Career recommendations and roadmap.
 
-Streamlit Dashboard
+\- Interview readiness assessment.
 
-&#x20;   |
+\- Interview question generation.
 
-&#x20;   v
+\- Recruiter decision assessment.
 
-Interactive Visualizations and Dataset Download
+\- PDF report export.
 
 
 
-\## 4. Technology Components
+The resume-analysis functionality is organized into the `resume\_matcher/`, `services/`, and `dashboard/components/` directories.
 
 
 
-| Component | Technology |
+\## 10. Technology Stack
+
+
+
+| Layer | Technologies |
 
 |---|---|
 
-| Web scraping | Selenium |
-
 | Programming | Python |
+
+| Web scraping | Selenium and Python scraper modules |
 
 | Data processing | Pandas |
 
-| Experience and salary parsing | Python |
+| Data storage | SQLite and CSV |
 
-| Data enrichment | Python |
+| Data analytics | Python and Pandas |
 
-| Dashboard | Streamlit |
+| Visualization | Plotly |
+
+| Application framework | Streamlit |
+
+| Resume processing | PDF parsing and Python-based analysis modules |
 
 | Version control | Git and GitHub |
 
 
 
-\## 5. Architecture Notes
+\## 11. Repository Structure
 
 
 
-The architecture description reflects the scraper integrations and processing components identified in the project.
+```text
+
+naukri-job-analytics-platform/
+
+|
+
++-- analytics/
+
+|   +-- skill\_frequency.py
+
+|   +-- company\_frequency.py
+
+|   +-- experience\_frequency.py
+
+|   +-- location\_frequency.py
+
+|   +-- role\_frequency.py
+
+|   +-- salary\_frequency.py
+
+|   +-- source\_quality.py
+
+|
+
++-- dashboard/
+
+|   +-- app.py
+
+|   +-- components/
+
+|   +-- pages/
+
+|
+
++-- database/
+
+|   +-- jobs.db
+
+|
+
++-- data/
+
+|   +-- job snapshots
+
+|   +-- analytics outputs
+
+|
+
++-- docs/
+
+|   +-- case-study/
+
+|   +-- case-study/screenshots/
+
+|
+
++-- resume\_matcher/
+
+|
+
++-- scraper/
+
+|
+
++-- services/
+
+|
+
++-- main.py
+
++-- audit\_data\_quality.py
+
++-- review\_duplicates.py
+
++-- scheduler.py
+
++-- README.md
+
+```
 
 
 
-Storage and deployment details should be documented separately after verifying the actual implementation.
+\## 12. Important Implementation Notes
+
+
+
+\- The five scraper integrations are available in the codebase; individual snapshots may contain data from fewer sources.
+
+\- The dashboard reads the latest available records in its SQLite database. This should not be confused with a guarantee that every displayed job is currently active.
+
+\- URL structure validation does not establish that an application URL is reachable or that a vacancy remains open.
+
+\- Resume matching results are analytical assessments and should not be interpreted as guaranteed hiring outcomes.
+
+\- The local database snapshot and its analytics outputs represent a particular data collection state and may change after subsequent pipeline executions.
+
+
+
+\## 13. Conclusion
+
+
+
+The platform combines multi-source job collection, data processing, quality validation, analytical dataset generation, structured storage, interactive visualization, and resume-to-job analysis.
+
+
+
+Its architecture separates scraping, analytics, storage, dashboard presentation, and resume intelligence into distinct modules, making the project easier to maintain and extend.
