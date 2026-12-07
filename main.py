@@ -6,6 +6,7 @@
 import os
 import time
 import sqlite3
+from datetime import datetime
 import logging
 import traceback
 from pathlib import Path
@@ -103,6 +104,24 @@ KEYWORDS = [
 ]
 
 # =========================================================
+# FRESHER / ENTRY-LEVEL SEARCH CONFIGURATION
+# =========================================================
+
+FRESHER_PAGES = int(
+    os.getenv("FRESHER_PAGES", "5")
+)
+
+FRESHER_KEYWORDS = [
+    "fresher-data-analyst",
+    "entry-level-data-analyst",
+    "junior-data-analyst",
+    "fresher-business-analyst",
+    "graduate-trainee-analytics",
+    "power-bi-fresher",
+    "sql-fresher",
+    "python-fresher",
+]
+# =========================================================
 # STORAGE
 # =========================================================
 
@@ -186,6 +205,33 @@ with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             logging.error(traceback.format_exc())
 
 
+# =========================================================
+# SCRAPE FRESHER / ENTRY-LEVEL NAUKRI JOBS
+# =========================================================
+
+logging.info("")
+logging.info("=" * 60)
+logging.info("SCRAPING FRESHER / ENTRY-LEVEL NAUKRI JOBS")
+logging.info("=" * 60)
+
+fresher_jobs_collected = 0
+
+for keyword in FRESHER_KEYWORDS:
+
+    fresher_jobs = safe_scrape(
+        f"Naukri Fresher - {keyword}",
+        lambda keyword=keyword: scrape_naukri_jobs(
+            keyword,
+            FRESHER_PAGES
+        )
+    )
+
+    all_jobs.extend(fresher_jobs)
+    fresher_jobs_collected += len(fresher_jobs)
+
+logging.info(
+    f"Fresher / Entry-Level Jobs Collected: {fresher_jobs_collected}"
+)
 # =========================================================
 # SCRAPE GREENHOUSE
 # =========================================================
@@ -303,8 +349,17 @@ for job in all_jobs:
         ).strip()
 
         posted_date = str(
-            job.get("Posted_Date", "Recent")
+            job.get("Posted_Date", "Not Available")
         ).strip()
+
+        if not posted_date or posted_date.lower() in ("none", "nan"):
+            posted_date = "Not Available"
+
+        scraped_at = str(
+            job.get("Scraped_At", "")
+        ).strip()
+        if not scraped_at or scraped_at.lower() in ("none", "nan"):
+            scraped_at = datetime.now().astimezone().isoformat(timespec="seconds")
 
         job_link = str(
             job.get("Job_Link", "")
@@ -398,6 +453,7 @@ for job in all_jobs:
             "Keyword": keyword,
             "Source": source,
             "Posted_Date": posted_date,
+	    "Scraped_At": scraped_at,
             "Work_Mode": work_mode,
             "Job_Link": job_link,
 
@@ -806,42 +862,71 @@ db_path = os.path.join(
     "jobs.db"
 )
 
+# =========================================================
+# SQLITE DATABASE - PRESERVE HISTORICAL JOBS
+# =========================================================
+
 with sqlite3.connect(db_path) as conn:
 
-    df.to_sql(
+    existing_df = pd.read_sql_query(
+        "SELECT * FROM jobs",
+        conn
+    )
+
+    # Merge historical and newly scraped jobs
+    combined_df = pd.concat(
+        [existing_df, df],
+        ignore_index=True,
+        sort=False
+    )
+
+    # Normalize job links
+    combined_df["Job_Link"] = (
+        combined_df["Job_Link"]
+        .fillna("")
+        .astype(str)
+        .str.strip()
+    )
+
+    # Deduplicate records with valid job links
+    linked_jobs = combined_df[
+        combined_df["Job_Link"] != ""
+    ].drop_duplicates(
+        subset=["Job_Link"],
+        keep="last"
+    )
+
+    # Handle records without job links separately
+    unlinked_jobs = combined_df[
+        combined_df["Job_Link"] == ""
+    ].drop_duplicates(
+        subset=["Title", "Company", "Location"],
+        keep="last"
+    )
+
+    # Rebuild the table using the complete merged dataset
+    combined_df = pd.concat(
+        [linked_jobs, unlinked_jobs],
+        ignore_index=True
+    )
+
+    combined_df.to_sql(
         "jobs",
         conn,
         if_exists="replace",
         index=False
     )
 
-logging.info("SQLite Updated Successfully")
-
-# =========================================================
-# SNAPSHOT RETENTION
-# =========================================================
-
-RETENTION = 5
-
-snapshots = sorted(
-    Path("data").glob("jobs_*.csv"),
-    key=lambda x: x.name,
-    reverse=True
+logging.info(
+    f"SQLite Updated Successfully: {len(combined_df)} total jobs"
 )
+# =========================================================
+# SNAPSHOT RETENTION - PRESERVE ALL HISTORICAL FILES
+# =========================================================
 
-for snapshot in snapshots[RETENTION:]:
-
-    try:
-
-        snapshot.unlink()
-
-        logging.info(
-            f"Removed Snapshot : {snapshot.name}"
-        )
-
-    except Exception as e:
-
-        logging.warning(e)
+logging.info(
+    "Historical CSV snapshots preserved. No automatic deletion."
+)
 
 # =========================================================
 # PROJECT SUMMARY

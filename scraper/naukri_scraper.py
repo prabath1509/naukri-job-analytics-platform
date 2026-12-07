@@ -6,6 +6,7 @@ import os
 import time
 import random
 import logging
+from datetime import datetime
 
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -445,18 +446,16 @@ def scrape_naukri_jobs(keyword, pages=10):
                 # POSTED DATE
                 # ==========================================
                 try:
-
                     posted_date = card.find_element(
-
                         By.CSS_SELECTOR,
-
                         "span.job-post-day"
-
                     ).text.strip()
 
-                except:
+                    if not posted_date:
+                        posted_date = "Not Available"
 
-                    posted_date = "Recent"
+                except Exception:
+                    posted_date = "Not Available"
 
                 # ==========================================
                 # KEYWORD
@@ -493,6 +492,8 @@ def scrape_naukri_jobs(keyword, pages=10):
                     "Source": "Naukri",
 
                     "Posted_Date": posted_date,
+
+                    "Scraped_At": datetime.now().astimezone().isoformat(timespec="seconds"),
 
                     "Job_Link": job_link
 
