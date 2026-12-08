@@ -115,11 +115,15 @@ FRESHER_KEYWORDS = [
     "fresher-data-analyst",
     "entry-level-data-analyst",
     "junior-data-analyst",
+    "data-analyst-trainee",
+    "data-analytics-trainee",
     "fresher-business-analyst",
+    "junior-business-analyst",
     "graduate-trainee-analytics",
-    "power-bi-fresher",
-    "sql-fresher",
-    "python-fresher",
+    "fresher-mis-analyst",
+    "junior-reporting-analyst",
+    "fresher-power-bi-analyst",
+    "junior-bi-analyst",
 ]
 # =========================================================
 # STORAGE

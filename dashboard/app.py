@@ -39,6 +39,7 @@ from resume_matcher.recruiter_engine import recruiter_decision
 
 
 from analytics.experience_frequency import classify_experience
+from scraper.experience_parser import parse_experience
 # =========================================================
 # PAGE CONFIG
 # =========================================================
@@ -773,7 +774,13 @@ with source_tab:
 # JOB LISTINGS
 # =========================================================
 
-st.subheader("📋 Job Listings")
+# =========================================================
+# JOB LISTINGS
+# =========================================================
+
+all_jobs_tab, fresher_jobs_tab = st.tabs(
+    ["All Job Listings", "Fresher & Entry-Level Jobs"]
+)
 
 listing_columns = [
     "Title",
@@ -787,22 +794,200 @@ listing_columns = [
     "Job_Link",
 ]
 
-job_listings = filtered_df[
-    listing_columns
-].copy()
+# ---------------------------------------------------------
+# ALL JOB LISTINGS — existing behavior preserved
+# ---------------------------------------------------------
 
-st.dataframe(
-    job_listings,
-    width="stretch",
-    hide_index=True,
-    column_config={
-        "Job_Link": st.column_config.LinkColumn(
-            "Apply",
-            display_text="Open Job",
+with all_jobs_tab:
+    st.subheader("📋 All Job Listings")
+
+    job_listings = filtered_df[
+        listing_columns
+    ].copy()
+
+    st.dataframe(
+        job_listings,
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "Job_Link": st.column_config.LinkColumn(
+                "Apply",
+                display_text="Open Job",
+            )
+        },
+    )
+
+
+# ---------------------------------------------------------
+# FRESHER & ENTRY-LEVEL JOBS — independent view
+# ---------------------------------------------------------
+
+with fresher_jobs_tab:
+    st.subheader("🎯 Fresher & Entry-Level Jobs")
+
+    fresher_df = df.copy()
+
+    # Strict experience filter: 0, 0-1, or 0-2 years only
+    experience_bounds = fresher_df["Experience"].apply(
+        parse_experience
+    )
+
+    fresher_df["_Min_Exp"] = experience_bounds.apply(
+        lambda value: value[0]
+    )
+
+    fresher_df["_Max_Exp"] = experience_bounds.apply(
+        lambda value: value[1]
+    )
+
+    experience_mask = (
+        (fresher_df["_Min_Exp"] == 0)
+        & (fresher_df["_Max_Exp"].isin([0, 1, 2]))
+    )
+
+    # Relevant analyst and BI job titles
+    title_pattern = (
+        r"data analyst|business analyst|bi analyst|"
+        r"analytics analyst|power bi|reporting analyst|"
+        r"mis analyst"
+    )
+
+    title_mask = fresher_df["Title"].str.contains(
+        title_pattern,
+        case=False,
+        na=False,
+        regex=True,
+    )
+
+    # Exclude unrelated job categories
+    exclusion_pattern = (
+        r"clinical|pharma|pharmaceutical|medical|"
+        r"nursing|doctor|sales executive|"
+        r"telesales|quality control"
+    )
+
+    exclusion_mask = (
+        fresher_df["Title"].str.contains(
+            exclusion_pattern,
+            case=False,
+            na=False,
+            regex=True,
         )
-    },
-)
+    )
 
+    fresher_df = fresher_df[
+        experience_mask & title_mask & ~exclusion_mask
+    ].copy()
+
+    # Hyderabad location priority
+    fresher_df["_Location_Priority"] = (
+        ~fresher_df["Location"].str.contains(
+            r"hyderabad|secunderabad|rangareddy",
+            case=False,
+            na=False,
+            regex=True,
+        )
+    ).astype(int)
+
+    # Posting freshness priority
+    def get_posting_rank(value):
+        value = str(value).lower().strip()
+
+        if value in ["just now", "few hours ago"]:
+            return 0
+
+        if "day ago" in value or "days ago" in value:
+            try:
+                return int(value.split()[0])
+            except ValueError:
+                return 999
+
+        if "week ago" in value or "weeks ago" in value:
+            try:
+                return int(value.split()[0]) * 7
+            except ValueError:
+                return 999
+
+        if "hour ago" in value or "hours ago" in value:
+            return 0
+
+        return 999
+
+    fresher_df["_Posted_Rank"] = (
+        fresher_df["Posted_Date"].apply(get_posting_rank)
+    )
+
+    # Prioritize relevant skills without excluding missing skills
+    skills_pattern = (
+        r"sql|python|excel|power bi|tableau|"
+        r"data visualization|reporting|dashboard"
+    )
+
+    fresher_df["_Skill_Score"] = (
+        fresher_df["Skills"]
+        .str.lower()
+        .str.count(skills_pattern)
+    )
+
+    # Hyderabad first, then newest postings, then relevant skills
+    fresher_df = fresher_df.sort_values(
+        by=[
+            "_Location_Priority",
+            "_Posted_Rank",
+            "_Skill_Score",
+        ],
+        ascending=[True, True, False],
+    )
+
+    # Remove duplicate job links
+    fresher_df = fresher_df.drop_duplicates(
+        subset=["Job_Link"],
+        keep="first",
+    )
+
+    fresher_df = fresher_df.drop(
+        columns=[
+            "_Min_Exp",
+            "_Max_Exp",
+            "_Location_Priority",
+            "_Posted_Rank",
+            "_Skill_Score",
+        ],
+        errors="ignore",
+    )
+
+    st.caption(
+        "Includes jobs explicitly requiring 0, 0–1, or 0–2 years "
+        "of experience. Hyderabad postings are prioritized."
+    )
+
+    st.metric(
+        "Matching Fresher & Entry-Level Jobs",
+        f"{len(fresher_df):,}",
+    )
+
+    if fresher_df.empty:
+        st.info(
+            "No matching fresher or entry-level jobs found "
+            "in the available dataset."
+        )
+    else:
+        fresher_listing_columns = [
+            column for column in listing_columns
+            if column in fresher_df.columns
+        ]
+
+        st.dataframe(
+            fresher_df[fresher_listing_columns],
+            width="stretch",
+            hide_index=True,
+            column_config={
+                "Job_Link": st.column_config.LinkColumn(
+                    "Apply",
+                    display_text="Open Job",
+                )
+            },
+        )
 
 # =========================================================
 # FOOTER

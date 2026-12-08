@@ -390,8 +390,10 @@ st.write("")
 
 st.subheader("💼 Top Matching Jobs")
 
+matched_jobs["Match %"] = matched_jobs["Match_Percentage"]
+
 top_jobs = matched_jobs.sort_values(
-    by="Match_Percentage:Match %",
+    by="Match_Percentage",
     ascending=False
 )
 
